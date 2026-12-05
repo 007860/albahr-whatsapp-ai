@@ -1,0 +1,103 @@
+name: Ali Ahmad 24-7 Cloud WhatsApp Agent
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [ main ]
+  schedule:
+    # Backup watchdog schedule every hour in case a run ever stops
+    - cron: '10 * * * *'
+
+concurrency:
+  group: ali-ahmad-whatsapp-bot
+  cancel-in-progress: false
+
+jobs:
+  run-ali-ahmad-24-7:
+    runs-on: ubuntu-latest
+    timeout-minutes: 350
+    steps:
+      - name: Checkout Al-Bahr Travels AI Agent Repository
+        uses: actions/checkout@v4
+
+      - name: Setup Audio, Fonts & Python Voice Engine
+        run: |
+          for attempt in 1 2 3; do
+            sudo apt-get update --fix-missing && sudo apt-get install -y --no-install-recommends ffmpeg flac fonts-liberation fonts-dejavu fonts-dejavu-core openssl curl && break
+            echo "apt-get retry $attempt..."
+            sleep 5
+          done
+          pip3 install --break-system-packages --no-cache-dir edge-tts SpeechRecognition Pillow || pip3 install --no-cache-dir edge-tts SpeechRecognition Pillow
+
+      - name: Decrypt End-to-End Encrypted Business Session & Memory (AES-256)
+        env:
+          DATA_ENCRYPTION_KEY: ${{ secrets.DATA_ENCRYPTION_KEY }}
+        run: |
+          if [ -f cloud-data.enc ]; then
+            openssl enc -d -aes-256-cbc -pbkdf2 -iter 100000 -in cloud-data.enc -out cloud-data.tar.gz -pass "pass:${DATA_ENCRYPTION_KEY}"
+            tar -xzf cloud-data.tar.gz
+            rm -f cloud-data.tar.gz
+          fi
+          # Purge any legacy personal 0325 session/files so 0325 NEVER exists on cloud
+          rm -rf wa_auth_info personal_0325_contacts.json termux-bundle.tar.gz n8n-whatsapp-workflow.json n8n.log || true
+          # Clear stale Signal ratchet session-66224604115019*.json (keeps creds.json 100% intact, fixes Bad MAC!)
+          rm -f wa_auth_info_2/session-66224604115019*.json || true
+          # Build 335+ Humanized Pakistani Travel Q&A Training Bank automatically on cloud startup
+          [ -f build_training_bank.py ] && python3 build_training_bank.py
+          npm install --no-audit --no-fund
+          node --check whatsapp-bridge.js
+
+      - name: Run Ali Ahmad AI Agent in Cloud 24-7 (Zero-Leak Business 0343 Line Only)
+        env:
+          OPENROUTER_API_KEY: ${{ secrets.OPENROUTER_API_KEY }}
+          DATA_ENCRYPTION_KEY: ${{ secrets.DATA_ENCRYPTION_KEY }}
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          PORT: 3001
+        run: |
+          curl -fsSL https://github.com/cloudflare/cloudflared/releases/latest/download/cloudflared-linux-amd64 -o cloudflared
+          chmod +x cloudflared
+          nohup ./cloudflared tunnel --url http://localhost:3001 > tunnel.log 2>&1 &
+          for i in {1..15}; do
+            URL=$(grep -oE "https://[a-zA-Z0-9-]+\.trycloudflare\.com" tunnel.log | grep -v "api.trycloudflare" | head -n 1 || true)
+            if [ -n "$URL" ]; then
+              echo "$URL" > current_tunnel_url.txt
+              echo "PUBLIC LIVE CALL ROOM URL: ${URL}/call"
+              break
+            fi
+            sleep 1
+          done
+          START_TS=$(date +%s)
+          timeout 19800s node whatsapp-bridge.js || true
+          ELAPSED=$(( $(date +%s) - START_TS ))
+          echo "Ali Ahmad ran for ${ELAPSED} seconds."
+          # Crash-Loop Protection: NEVER auto-commit or re-dispatch if the process exited in under 5 minutes!
+          if [ "$ELAPSED" -lt 300 ]; then
+            echo "ERROR: whatsapp-bridge.js exited too early (${ELAPSED}s < 300s). Stopping to prevent crash loop!"
+            exit 1
+          fi
+          # 1. Clean temporary audio & stale tctokens older than 30 days so wa_auth_info_2 stays compact forever
+          rm -f /tmp/*.ogg /tmp/*.mp3 /tmp/*.wav latest_voice_sample.ogg || true
+          rm -rf wa_auth_info personal_0325_contacts.json termux-bundle.tar.gz || true
+          find wa_auth_info_2 -name "tctoken-*.json" -mtime +30 -delete 2>/dev/null || true
+          # 2. Re-pack & AES-256 Encrypt ONLY Official Business Session (wa_auth_info_2), Posters, Business Memory, Live Rates & CEO Taught FAQs
+          [ -f live_rates.json ] || echo "[]" > live_rates.json
+          [ -f custom_taught_faq.json ] || echo "[]" > custom_taught_faq.json
+          tar -czf cloud-data.tar.gz posters wa_auth_info_2 clients_memory.json live_rates.json custom_taught_faq.json
+          openssl enc -aes-256-cbc -salt -pbkdf2 -iter 100000 -in cloud-data.tar.gz -out cloud-data.enc -pass "pass:${DATA_ENCRYPTION_KEY}"
+          # SECURITY: Delete ALL unencrypted client/session files before git add -A so ZERO client data is ever stored in plaintext!
+          rm -f cloud-data.tar.gz cloudflared tunnel.log current_tunnel_url.txt clients_memory.json live_rates.json custom_taught_faq.json personal_0325_contacts.json travel_faq_bank.json
+          rm -rf posters wa_auth_info wa_auth_info_2 node_modules
+          # 3. Lifetime Git History Pruner: create a clean single-commit orphan branch so old blobs never accumulate in git history!
+          git config user.name "Ali Ahmad Cloud Bot"
+          git config user.email "albahrtravelconsultants@gmail.com"
+          git checkout --orphan clean-main
+          git add -A
+          git commit -m "Auto-sync AES-256 encrypted business 0343 memory & session (Zero-Leak Snapshot $(date -u +%Y-%m-%dT%H:%M:%SZ)) [skip ci]"
+          git branch -M clean-main main
+          git push -f origin main
+          # 4. Trigger next workflow_dispatch run immediately for Zero-Gap 24/7 operation
+          curl -s -X POST \
+            -H "Accept: application/vnd.github+json" \
+            -H "Authorization: Bearer ${GITHUB_TOKEN}" \
+            "https://api.github.com/repos/${GITHUB_REPOSITORY}/actions/workflows/ali-ahmad-cloud.yml/dispatches" \
+            -d '{"ref":"main"}' || true
