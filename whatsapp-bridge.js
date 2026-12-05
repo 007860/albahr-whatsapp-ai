@@ -123,10 +123,10 @@ function saveCustomTaughtFaq() {
 }
 loadTravelFaqBank();
 
-// Fast Local RAG Matcher: retrieves top K authentic Lahore human travel consultant Q&A examples in <2ms!
+// Fast Local RAG Matcher: retrieves top K authentic, non-duplicate Lahore human consultant Q&As in <2ms!
 function findRelevantHumanExamples(query, topK = 4) {
   const raw = String(query || '').toLowerCase().trim();
-  if (!raw) return [];
+  if (!raw || raw.length < 3) return [];
   const stopWords = new Set(['hai', 'hain', 'ka', 'ki', 'ke', 'ko', 'se', 'sy', 'mein', 'ma', 'main', 'the', 'is', 'are', 'to', 'for', 'of', 'a', 'an', 'in', 'on', 'kya', 'aur', 'or', 'bhai', 'sir', 'ji', 'jee', 'mujhe', 'mujy', 'aap', 'ap', 'hum', 'mera', 'meri', 'mere', 'how', 'much', 'what', 'can', 'you']);
   const tokens = raw.split(/[^a-z0-9\u0600-\u06FF]+/).filter(t => t.length >= 2 && !stopWords.has(t));
   if (tokens.length === 0) return [];
@@ -145,12 +145,23 @@ function findRelevantHumanExamples(query, topK = 4) {
         score += tok.length >= 5 ? 4 : 2;
       }
     }
-    if (score > 0) {
+    if (score >= 4) { // Strict relevance floor: never inject unrelated or meaningless FAQ matches
       scored.push({ item, score: score * item._boost });
     }
   }
   scored.sort((a, b) => b.score - a.score);
-  return scored.slice(0, topK).map(s => s.item);
+
+  // Deduplicate by answer text so the prompt never receives duplicate examples
+  const uniqueTop = [];
+  const seenAnswers = new Set();
+  for (const s of scored) {
+    const ansKey = String(s.item.roman || s.item.ur || s.item.en || '').toLowerCase().slice(0, 80);
+    if (seenAnswers.has(ansKey)) continue;
+    seenAnswers.add(ansKey);
+    uniqueTop.push(s.item);
+    if (uniqueTop.length >= topK) break;
+  }
+  return uniqueTop;
 }
 
 // Auto Human-Takeover Shield: Track every message ID sent by Ali Ahmad so manual replies from CEO phone auto-pause AI for 2 hours!
@@ -1630,20 +1641,31 @@ async function startSession(sessionKey) {
           if (teachMatch) {
             const qPart = teachMatch[1].trim();
             const aPart = teachMatch[2].trim();
-            customTaughtFaq.unshift({
-              id: `CEO_${Date.now()}`,
+            if (qPart.length < 5 || aPart.length < 15) {
+              await sendWhatsAppMessage(replyJid, `⚠️ *Boss!* Question kam az kam 5 letters aur Answer kam az kam 15 letters ka likhein taake koi meaningless entry save na ho.`, 'wa2');
+              continue;
+            }
+            const qNorm = qPart.toLowerCase().replace(/\s+/g, ' ');
+            const dupIdx = customTaughtFaq.findIndex(x => String(x.q || '').toLowerCase().replace(/\s+/g, ' ') === qNorm);
+            const newEntry = {
+              id: dupIdx >= 0 ? customTaughtFaq[dupIdx].id : `CEO_${Date.now()}`,
               category: 'ceo_taught',
-              keywords: qPart.toLowerCase(),
+              keywords: qNorm,
               q: qPart,
               roman: aPart,
               ur: aPart,
               en: aPart,
               taughtAt: new Date().toLocaleDateString('en-PK')
-            });
+            };
+            if (dupIdx >= 0) {
+              customTaughtFaq[dupIdx] = newEntry; // Update in place — ZERO duplicates!
+            } else {
+              customTaughtFaq.unshift(newEntry);
+            }
             saveCustomTaughtFaq();
             await sendWhatsAppMessage(
               replyJid,
-              `🎓 *ALI AHMAD TRAINED!* (Total Knowledge: ${builtInFaqBank.length + customTaughtFaq.length} Q&As)\n━━━━━━━━━━━━━━━━━━\n❓ *Question:* ${qPart}\n💬 *Learned Human Reply:* ${aPart}\n━━━━━━━━━━━━━━━━━━\n✅ Ab jab bhi koi client aisa sawal pooche ga, Ali Ahmad bilkul isi human andaaz mein jawab dega!`,
+              `🎓 *ALI AHMAD ${dupIdx >= 0 ? 'UPDATED' : 'TRAINED'}!* (Total Knowledge: ${builtInFaqBank.length + customTaughtFaq.length} Zero-Duplicate Q&As)\n━━━━━━━━━━━━━━━━━━\n❓ *Question:* ${qPart}\n💬 *Learned Human Reply:* ${aPart}\n━━━━━━━━━━━━━━━━━━\n✅ Ab jab bhi koi client aisa sawal pooche ga, Ali Ahmad bilkul isi human andaaz mein jawab dega!`,
               'wa2'
             );
             continue;
